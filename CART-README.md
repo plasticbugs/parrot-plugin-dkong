@@ -55,4 +55,4 @@ You can find MAME at https://www.mamedev.org. The zip reader follows Mark Adler'
 
 The plugin itself is by Parrot Cart, and it's free. Its source is linked next to its download.
 
-Donkey Kong is a trademark of Nintendo. This plugin contains none of the game.
+Donkey Kong is a trademark of its owner. This plugin isn't made or approved by them. It contains none of the game.

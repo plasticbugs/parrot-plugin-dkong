@@ -39,7 +39,7 @@ Galagino's Donkey Kong (GPL-3.0) was read while planning the sound. None
 of its code or its recorded samples is in this plugin: the walk, jump and
 stomp come from MAME's circuits.
 
-Donkey Kong is a trademark of Nintendo. Parrot Cart isn't connected with
-them. This plugin doesn't include any game ROMs.
+Donkey Kong is a trademark of its owner. This plugin isn't made or approved
+by them. It doesn't include any game ROMs.
 
 The 8x8 screen font's letter shapes come from the 1982 arcade game Mr. Do!
