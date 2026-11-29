@@ -25,7 +25,9 @@
 // sprite that stays put (Donkey Kong, Pauline), goes in the bitmap.
 //
 // A list carries the bytes that differ from what the console holds, the
-// sprites' first, as many as the frame has time for.
+// sprites' first, as many as the frame has time for. Each list also
+// sends a VDP register and a little of every table again, so a byte the
+// console misread is put right within a few seconds (the heal, dkcv.c).
 //
 // The sound. dksnd.c's samples (the sound board, as MAME computes it) go
 // out as DKCV_PCM_N a list through the SN76489's three tones parked at a
@@ -74,6 +76,8 @@ typedef struct {
     uint32_t cells;                 // 8 x 1 places made again
     uint32_t hw, hw_refused;        // TMS9918 sprites given, and moving ones a line had no room for
     uint32_t clipped;               // samples the limiter took in
+    uint32_t healed;                // bytes of the names and sprite tables sent again (the heal, dkcv.c)
+    uint32_t heal_refreshed;        // pattern and color bytes the heal sent again (in `refreshed` too)
 } dkcv_stats_t;
 
 typedef struct {
@@ -88,6 +92,8 @@ typedef struct {
     uint16_t names_at;
     uint16_t cursor;                // where the next list's scan starts
     uint16_t refresh_at;
+    uint8_t heal_reg;               // the register the next list sends again
+    uint16_t heal_at;               // where the next run of the names and sprite tables starts
     bool dirty;                     // want differs from vram somewhere (or may)
     uint32_t bands;                 // the same, for each band of 8 lines (256 bytes)
 
