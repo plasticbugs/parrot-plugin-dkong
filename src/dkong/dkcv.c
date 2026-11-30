@@ -1082,6 +1082,16 @@ static void refresh_run(dkcv_t *e, list_t *l, int n) {
     e->stats.refreshed += (unsigned)n;
 }
 
+// a refresh of exactly n bytes next (a list with samples has its time
+// counted): one that would pass its table's end ends there instead, a few
+// bytes sent twice, and the next starts the other table. (Up to 0.1.5 it
+// went back to the table's start, so the last bytes of each table were
+// sent again only now and then: up to 25 s apart in play.)
+static void refresh_fit(dkcv_t *e, int n) {
+    const unsigned t = e->refresh_at / DKCV_BYTES * DKCV_BYTES;
+    if (e->refresh_at - t + (unsigned)n > DKCV_BYTES) e->refresh_at = (uint16_t)(t + DKCV_BYTES - (unsigned)n);
+}
+
 uint32_t dkcv_backlog(const dkcv_t *e) {
     uint32_t n = 0;
     if (e->dirty)
@@ -1102,6 +1112,87 @@ static void names_run(dkcv_t *e, list_t *l, int n) {
     if (e->names_at == 768) e->names_done = true;
 }
 
+// ---- putting right what the console misread --------------------------------------------
+// Now and then the console reads a byte of a list wrong off the cart's bus
+// (as $FF, without the Super Game Module). A wrong VRAM byte is a stray
+// 8 x 1 line or a wrong tile, and a wrong address byte can be a VDP
+// register write: the border's color, or a table moved. The lists only
+// send what changes, so it stayed until that byte changed. Now every list
+// with samples also carries, whatever else it has to send:
+//
+//   - one VDP register, in turn, at the value the plugin uses (R1 0xE2,
+//     16 x 16 sprites; the rest the kernel's);
+//   - HEAL_TABLE_GAPS runs of the names, the sprite attributes and the
+//     sprite patterns, from where the last list's ended (2,944 bytes in
+//     all: about 1 s);
+//   - HEAL_REFRESH_GAPS runs of the patterns and colors (refresh_run), even
+//     when the picture has bytes waiting: 12,288 bytes, 4.5 s if the
+//     picture took all the rest of every list. With the room the lists
+//     have left in play it is 0.7 s at most.
+//
+// The runs go in the list's last gaps between samples, each as long as
+// its gap, as fill() makes them, so samples 1 to 99 keep their times. The
+// kernel takes a register only in the vertical blank part, before the
+// first sample: sample 0 goes first in it, then the register, so sample 0
+// is 54 T early. That puts it 640 T after the list before's last sample
+// (694 up to 0.1.5), where the rest are about 599 apart.
+#define HEAL_TABLE_GAPS   8
+#define HEAL_REFRESH_GAPS 8
+#define HEAL_FROM  (DKCV_PCM_N - 1 - HEAL_TABLE_GAPS - HEAL_REFRESH_GAPS)
+#define HEAL_SAT   768                   // the run's place: names 0-767, then $1B00's 128,
+#define HEAL_SPAT  (HEAL_SAT + 128)      // then the 64 sprite patterns,
+#define HEAL_ALL   (HEAL_SPAT + 2048)    // 2,944 in all
+static const uint8_t heal_regs[8] = {0x02, 0xE2, 0x06, 0xFF, 0x03, 0x36, 0x07, 0x01};
+
+static void heal_reg(dkcv_t *e, list_t *l) {
+    const uint8_t r = e->heal_reg;
+    l_reg(l, r, heal_regs[r]);
+    e->heal_reg = (uint8_t)((r + 1) & 7);
+}
+
+// a run of n bytes (1-255) of the names, $1B00's table or the sprite
+// patterns as the console holds them, from heal_at; one that would pass a
+// table's end ends there instead (the same length, a few bytes again)
+static void heal_tables_run(dkcv_t *e, list_t *l, int n) {
+    unsigned at = e->heal_at;
+    const unsigned lo = at < HEAL_SAT ? 0 : at < HEAL_SPAT ? HEAL_SAT : HEAL_SPAT;
+    const unsigned hi = at < HEAL_SAT ? HEAL_SAT : at < HEAL_SPAT ? HEAL_SPAT : HEAL_ALL;
+    if (n > (int)(hi - lo)) n = (int)(hi - lo);
+    if (at + (unsigned)n > hi) at = hi - (unsigned)n;
+    uint8_t *d;
+    if (lo == 0) {
+        l_run_head(l, (uint16_t)(NAMES + at), n);
+        d = l->b + l->n;
+        for (int k = 0; k < n; k++) d[k] = (uint8_t)(at + (unsigned)k);
+    } else if (lo == HEAL_SAT) {
+        l_run_head(l, (uint16_t)(SAT + at - HEAL_SAT), n);
+        memcpy(l->b + l->n, e->vram_sat + at - HEAL_SAT, n);
+    } else {
+        l_run_head(l, (uint16_t)(SPAT + at - HEAL_SPAT), n);
+        memcpy(l->b + l->n, &e->vram_spat[0][0] + at - HEAL_SPAT, n);
+    }
+    l->n += n;
+    at += (unsigned)n;
+    e->heal_at = (uint16_t)(at == HEAL_ALL ? 0 : at);
+    e->stats.healed += (unsigned)n;
+}
+
+// a heal gap of a list with samples: its room until `until` in one run,
+// of the tables above (tables) or of the patterns and colors
+DKCV_HOT static void heal_gap(dkcv_t *e, list_t *l, uint32_t until, bool tables) {
+    const int avail = (int)until - (int)l->t;
+    if (avail < C_RUN_ACT + C_BYTE_ACT) return;
+    int n = (avail - C_RUN_ACT) / C_BYTE_ACT;
+    if (n > 255) n = 255;
+    if (tables) {
+        heal_tables_run(e, l, n);
+        return;
+    }
+    refresh_fit(e, n);
+    refresh_run(e, l, n);
+    e->stats.heal_refreshed += (unsigned)n;
+}
+
 // ---- a list, the console waiting for the vertical blank (messages) -------------------
 static void plain_list(dkcv_t *e, list_t *l) {
     if (e->resync) {
@@ -1109,8 +1200,10 @@ static void plain_list(dkcv_t *e, list_t *l) {
         if (e->tone_n) l_psg(l, e->tone_bytes, e->tone_n);
         if (e->resync-- == 2) return;
     } else {
-        // the sprites 16 x 16 (R1), every time: a list may run twice
+        // the sprites 16 x 16 (R1), every time: a list may run twice; and
+        // one register more, in turn (a misread byte can change one)
         l_reg(l, 1, 0xE2);
+        heal_reg(e, l);
         e->regs_done = true;
         if (e->tone_n) l_psg(l, e->tone_bytes, e->tone_n);
     }
@@ -1143,6 +1236,7 @@ static void plain_list(dkcv_t *e, list_t *l) {
         if (n < 32) break;
         refresh_run(e, l, n);
     }
+    if (e->names_done && room(l) >= 16) heal_tables_run(e, l, room(l) < 64 ? room(l) : 64);
     l_end_vblank(l);
 }
 
@@ -1157,7 +1251,7 @@ DKCV_HOT static void fill(dkcv_t *e, list_t *l, uint32_t until) {
     unsigned s;
     int m;
     if (!next_run(e, &color, &s, &m, 1)) {
-        if (e->refresh_at % DKCV_BYTES + (unsigned)n > DKCV_BYTES) e->refresh_at = (uint16_t)(e->refresh_at / DKCV_BYTES * DKCV_BYTES);
+        refresh_fit(e, n);
         refresh_run(e, l, n);
         return;
     }
@@ -1166,8 +1260,7 @@ DKCV_HOT static void fill(dkcv_t *e, list_t *l, uint32_t until) {
 }
 
 DKCV_HOT static void pcm_list(dkcv_t *e, list_t *l) {
-    l->t = C_FRAME;
-    l_end_vblank(l);
+    l->t = C_FRAME;                     // (sample 0 and a register in the blank part: the heal, above)
     unsigned tone_at = 0;
     for (int k = 0; k < DKCV_PCM_N; k++) {
         uint8_t b[10];
@@ -1189,13 +1282,16 @@ DKCV_HOT static void pcm_list(dkcv_t *e, list_t *l) {
         }
         uint32_t until = PCM_FIRST + (((uint32_t)(k + 1) * PCM_STEP) >> 8);
         int avail = (int)until - (int)l->t - (C_PSG + C_PSG_BYTE * n);
+        if (k == 0) avail -= C_REG + C_END_VB;          // (the register and the blank part's end after sample 0)
+        // the last gaps the heal's (above)
+        const bool heal = k >= HEAL_FROM && e->names_done;
         // the sprites first, a run of theirs and then the picture's; or
         // a short run of the picture's as one of two (qbcv.c's)
         bool color;
         unsigned s;
         int m = 0;
-        bool sp = e->names_done && sprites_pending(e) && avail >= 2 * C_RUN_ACT + C_BYTE_ACT * 5;
-        bool two = !sp && e->names_done && next_run(e, &color, &s, &m, 7) && m <= 2 &&
+        bool sp = !heal && e->names_done && sprites_pending(e) && avail >= 2 * C_RUN_ACT + C_BYTE_ACT * 5;
+        bool two = !heal && !sp && e->names_done && next_run(e, &color, &s, &m, 7) && m <= 2 &&
                    avail >= 2 * C_RUN_ACT + C_BYTE_ACT * (m + 2);
         int need = sp ? 5 : two ? m + 1 : 1;
         int base = avail - (sp || two ? 2 : 1) * C_RUN_ACT, best = 0, best_left = 99;
@@ -1205,9 +1301,14 @@ DKCV_HOT static void pcm_list(dkcv_t *e, list_t *l) {
         }
         while (best--) b[n++] = e->pcm_bytes[k][2];     // (the last attenuator again: no change)
         l_psg(l, b, n);
+        if (k == 0) {
+            heal_reg(e, l);
+            l_end_vblank(l);
+        }
         if (sp) sprite_piece(e, l, ((int)until - (int)l->t - 2 * C_RUN_ACT) / C_BYTE_ACT - 1);
         if (two) put_run(e, l, color, s, m);
-        fill(e, l, until);
+        if (heal) heal_gap(e, l, until, k < HEAL_FROM + HEAL_TABLE_GAPS);
+        else fill(e, l, until);
     }
     e->stats.pcm_frames++;
     e->resync = 2;
