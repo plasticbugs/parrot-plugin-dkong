@@ -64,7 +64,15 @@ cvframes_use(dkong)
 cvframes_serve2(dkong)      # core 1's bus loop acts on two samples of the pins that agree (sdk/cvfserve.S)
 cvsd_use(dkong)
 cvpad_use(dkong)                            # USB game pads: the port is a host
+# The USB code at -Os: with the USB pad fix (TinyUSB's RP2 host driver polls
+# every interrupt endpoint in software, and the Xbox pads) the plugin no
+# longer fit below the launch block at -O3. Only core 0 runs it.
+file(GLOB_RECURSE usb_os ${PICO_TINYUSB_PATH}/src/*.c)
+foreach(f cvpad.c swpro.c hidpad.c xinput.c)
+    list(APPEND usb_os ${PARROTCART_SDK}/sdk/${f})
+endforeach()
+set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 pico_enable_stdio_usb(dkong 0)
 pico_enable_stdio_uart(dkong 0)
-cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.7 BY "Parrot Cart"
+cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.8 BY "Parrot Cart"
               HOME /DKONG USES usb-host ICON src/dkong/dkong_icon.txt FILE DKONG.CVP README CART-README.md)
