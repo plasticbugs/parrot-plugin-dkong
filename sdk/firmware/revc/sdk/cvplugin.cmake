@@ -32,6 +32,10 @@
 #                 [ICON icon.txt] [FILE_ICON icon.txt] [FILE NESINFO.CVP] [HEAP]
 #                 [README README.md])
 #
+# USES dips: an arcade plugin with a settings page (lib/dips), whose
+# settings file the menu makes beside the first NEEDS file (firmware 1.14
+# and later).
+#
 # NEEDS: files the plugin needs to start (an arcade game's ROMs, a BIOS), up
 # to 4, each by the path it has by default: /ARCADE/dkong.zip. From firmware
 # 1.11 the menu finds each before it starts the plugin (where the person
