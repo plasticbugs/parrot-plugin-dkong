@@ -1331,6 +1331,12 @@ void dk_init(const dk_roms_t *r) {
 	mcs48_rom = r->sound;
 	dk_tile_rows = (uint16_t (*)[8])r->rows;
 	dk_sprite_rows = (uint32_t (*)[16])(void *)((uint8_t *)r->rows + 256 * 8 * 2);
+	palette_init();
+	gfx_init();                         // (once: it decodes from gfx1 and gfx2 into rows, which were their room)
+	dk_restart();
+}
+
+void dk_restart(void) {
 	memset(tm, 0, sizeof tm);
 	tm_head = -1;
 	epoch_s = 0;
@@ -1339,6 +1345,12 @@ void dk_init(const dk_roms_t *r) {
 	in_callback = false;
 	cb_timer = -1;
 	perfect_on = false;
+	// (a run before this one: its lazy stretches and batches forgotten)
+	lazy_run = lazy_rollback = lazy_lines = batching = false;
+	lazy_off_until = -AS_PER_SEC;
+	lazy_cap = AT_NEVER;
+	memset(lazy_floor, 0, sizeof lazy_floor);
+	frame_done = false;
 	exec_init(&ex[D_Z80], DK_CLOCK, DK_CLOCK, 1);
 	exec_init(&ex[D_DMA], DK_CLOCK, DK_CLOCK, 1);
 	exec_init(&ex[D_SND], DK_SND_CLOCK, 6000000, 15);  // the MB8884: 6 MHz, 15 clocks a cycle
@@ -1354,8 +1366,6 @@ void dk_init(const dk_roms_t *r) {
 	dma_latch = grid_on = grid_col = 0;
 	dk_frames = dk_resets = 0;
 	vblank_start_time = 0;
-	palette_init();
-	gfx_init();
 	map_pages();
 
 	// the sound manager's 50 Hz timer, made before the devices start

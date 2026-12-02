@@ -86,6 +86,14 @@ console goes back to the menu.
 
 - The code is in `src/dkong/`. `src/starwars/` holds the zip reader it shares
   with the Star Wars plugin.
+- Keypad 3 (a pad's Home) opens the settings page: `lib/dips` (the kit's,
+  MIT; its README), the table `src/dkong/dkong_dips.h` made by
+  `tools/mkdips.py dkong --title "DONKEY KONG" -o src/dkong/dkong_dips.h`.
+  The page is drawn on the message canvas in dkcv's scratch, so the picture
+  is made again afterwards; a change restarts the board (`dk_restart()`, the
+  graphics decoded once only). Built with `DIPS_NO_CREATE` (fs_create
+  doesn't fit): firmware 1.14's menu makes `dkong.dip`.
+- `test/dips.sh` (needs `DK_ZIP`, and `KIT` for the model of the console).
 
 ## The Claude skill
 

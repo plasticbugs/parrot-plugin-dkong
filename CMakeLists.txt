@@ -51,10 +51,18 @@ set_source_files_properties(${S}/dkcv.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wno-u
 set_source_files_properties(${S}/dkcard.c ${S}/dkroms.c ${CMAKE_CURRENT_LIST_DIR}/src/starwars/swzip.c PROPERTIES COMPILE_OPTIONS
                             "-Wall;-Wno-unused-function;-fstack-usage;-Os")
 set_source_files_properties(${PARROTCART_SDK}/sdplayer/fsro.c PROPERTIES COMPILE_OPTIONS "-Os")
+# the settings page (keypad 3): the DIP switches on a page, kept in
+# dkong.dip next to the set (lib/dips, from the plugin kit; it builds for
+# size). DIPS_NO_CREATE: the plugin writes only into the file the menu makes
+# (firmware 1.14, USES dips). Making it here would take fsro's fs_create(),
+# which doesn't fit (2.4K over).
+set(DIPS ${CMAKE_CURRENT_LIST_DIR}/lib/dips/dips.c ${CMAKE_CURRENT_LIST_DIR}/lib/dips/dipscard.c)
+set_source_files_properties(${DIPS} PROPERTIES COMPILE_OPTIONS "-Wall;-fstack-usage")
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/lib/dips/dipscard.c PROPERTIES COMPILE_DEFINITIONS DIPS_NO_CREATE)
 
-add_executable(dkong ${OURS} ${PARROTCART_SDK}/midihello/vdp.c)
+add_executable(dkong ${OURS} ${DIPS} ${PARROTCART_SDK}/midihello/vdp.c)
 target_include_directories(dkong PRIVATE ${S} ${PARROTCART_SDK}/midihello
-                           ${PARROTCART_SDK}/sdk)
+                           ${PARROTCART_SDK}/sdk ${CMAKE_CURRENT_LIST_DIR}/lib)
 # the sound's circuits in floats (the M33 has a single-precision FPU), a
 # queue of their inputs for a few lists (219 at most in cart_host's game); core 0's stack: all of scratch Y
 # (4K); core 1's as before (scratch X also holds its bus loop)
@@ -74,5 +82,5 @@ endforeach()
 set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 pico_enable_stdio_usb(dkong 0)
 pico_enable_stdio_uart(dkong 0)
-cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.9 BY "Parrot Cart"
-              NEEDS /ARCADE/dkong.zip USES usb-host ICON src/dkong/dkong_icon.txt FILE DKONG.CVP README CART-README.md)
+cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.10 BY "Parrot Cart"
+              NEEDS /ARCADE/dkong.zip USES usb-host dips ICON src/dkong/dkong_icon.txt FILE DKONG.CVP README CART-README.md)

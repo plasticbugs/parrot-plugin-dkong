@@ -43,6 +43,9 @@ typedef struct {
 extern dk_inputs_t dk_in;
 
 void dk_init(const dk_roms_t *roms);    // power on
+// power on again (the DIP switches changed): the graphics as dk_init decoded
+// them, which it can't do twice, as their ROMs' room now holds them
+void dk_restart(void);
 bool dk_frame(void);                    // run to the next VBLANK start; false if the watchdog reset the board
 
 // The cart's way: run to the Z80's cycle `until` (from power on), stopping

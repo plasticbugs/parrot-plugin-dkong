@@ -25,6 +25,11 @@
 // as the arcade's 4-way stick in MAME; either fire button or a pad's face
 // button jumps; keypad * or #, or -, is a coin; keypad 1 or + one player,
 // keypad 2 two players.
+//
+// Keypad 3 (or a USB pad's Home) opens the settings page: the board's DIP
+// switches by MAME's names (lib/dips, dkong_dips.h), kept in dkong.dip next
+// to the set. The game reads them at power on, so a change starts the board
+// again.
 #include <stdio.h>
 #include <string.h>
 
@@ -38,8 +43,10 @@
 #include "vdp.h"
 #include "gbkernel.h"
 #include "handoff.h"
+#include "dips/dipscard.h"
 #include "dkcard.h"
 #include "dkcv.h"
+#include "dkong_dips.h"
 #include "dkpad.h"
 #include "dkrun.h"
 
@@ -61,6 +68,11 @@ static uint8_t *scratch;                    // dkcv's room before the game: a me
 static size_t scratch_n;
 
 #define CANVAS      (*(canvas_t *)(void *)scratch)
+#define FS_ROOM     ((sizeof(fs_t) + 7) & ~(size_t)7)  // the card's state at the scratch's start, its reads after it
+
+static dips_t dips;                         // the settings page and the board's switches
+static char dips_dir[FS_LNAME];
+static const char *dips_at;                 // the set's folder: dkong.dip goes there
 
 // ---- the console ---------------------------------------------------------------------
 static void tasks(void) {
@@ -135,8 +147,58 @@ static void card_tick(void) {
 // ---- the game ------------------------------------------------------------------------
 static uint32_t published, frames_at_start, us_max, pics_at_note;
 
+// ---- the settings page (lib/dips's dips_frame()) ---------------------------------------
+// The board stops while it's up. The page is a message: drawn on the canvas
+// in the scratch, where the picture keeps its state, so the picture is made
+// again from nothing afterwards.
+static void page_text(void *ctx, int col, int row, const char *s, uint8_t colour) {
+    canvas_text((canvas_t *)ctx, col * 8, row * 8, s, colour, 1);
+}
+
+static void page_open(void *ctx) { (void)ctx; }
+
+static void page_list(void *ctx) {
+    (void)ctx;
+    if (dips.dirty) {
+        canvas_init(&CANVAS);
+        dips_draw(&dips, page_text, &CANVAS);
+        dkcv_canvas(&enc, &CANVAS.px[0][0]);
+    }
+    dkcv_sound(&enc, NULL, 0);
+    list_len = dkcv_tv_frame(&enc, list);
+    while (!cvf_publish(list, list_len)) tasks();
+    published++;
+    tasks();
+}
+
+// the page closed. Changed: dkong.dip written (the card mounted again: its
+// state was in the scratch), and the board at power on with the switches.
+// Either way the picture is made again, and the lists' count starts again.
+static void page_back(void *ctx, bool changed) {
+    (void)ctx;
+    if (changed) {
+        fs_t *fs = (fs_t *)(void *)scratch;
+        dips.saved = false;
+        if (fs_mount(fs, cvsd_read) == FS_OK) {
+            fs_set_writer(fs, cvsd_write);
+            dips.saved = dips_save(&dips, fs, dips_at, scratch + FS_ROOM);
+        }
+        dk_in.dsw0 = dips_port(&dips, 0, dk_in.dsw0);
+        dkrun_sound_init();
+        dk_restart();
+        dkrun_start(&run, &enc);
+    }
+    dkcv_scratch(&scratch_n);
+    dkcv_prepare();
+    frames_at_start = cvf_frames();
+    published = 0;
+}
+
+static const dips_calls_t page_calls = {page_open, page_list, page_back};
+
 // one list: the controls, the board for the list's time, the list made,
-// then handed over as soon as core 1 takes it
+// then handed over as soon as core 1 takes it (or, keypad 3 or a pad's
+// Home, the settings page's list)
 static void game_list(void) {
     uint32_t t0 = time_us_32();
     uint8_t joy, fire, key;
@@ -147,6 +209,11 @@ static void game_list(void) {
         dirs = cvpad_dirs(&g);
         buttons = g.buttons;
     }
+    const unsigned way = dkpad_joy_dirs(joy) | dkpad_gp_dirs(dirs);
+    const unsigned page = dips_keys(way & DKDIR_UP, way & DKDIR_DOWN, way & DKDIR_LEFT, way & DKDIR_RIGHT,
+                                    (fire & 3) != 3 || (buttons & DKPAD_JUMP_BUTTONS),
+                                    key == DKKEY_3 ? 3 : key == DKKEY_0 ? 0 : -1, -1, buttons & GP_HOME);
+    if (!dips_frame(&dips, page, NULL, NULL, NULL, &page_calls, NULL)) return;
     dkpad_frame(&pad, joy, fire, key, dirs, buttons, &dk_in.in0, &dk_in.in2);
     list_len = dkrun_list(&run, list);
     uint32_t us = time_us_32() - t0;
@@ -196,7 +263,7 @@ int main(void) {
     // the card's state and reads in the scratch too (no message is drawn
     // until they are done with: fail() draws over them)
     fs_t *fs = (fs_t *)(void *)scratch;
-    size_t fs_room = (sizeof(fs_t) + 7) & ~(size_t)7;
+    size_t fs_room = FS_ROOM;
     if (fs_mount(fs, cvsd_read) != FS_OK) fail("NO FAT OR EXFAT ON THE CARD", NULL, NULL, GAME ": the card didn't mount");
     cvd_stage(2);
     watchdog_enable(WATCHDOG_MS, true);
@@ -222,6 +289,11 @@ int main(void) {
         }
         fail("PUT MAME'S DKONG.ZIP", "IN /ARCADE ON THE CARD", l2, note);
     }
+    // the settings, from dkong.dip next to the set if it's there (before
+    // the graphics' copy goes over the card's state)
+    dips_init(&dips, &dkong_dips);
+    dips_at = dips_folder(fs, DKCARD_HOME, dips_dir);
+    if (dips_load(&dips, fs, dips_at, scratch + fs_room)) dk_in.dsw0 = dips_port(&dips, 0, dk_in.dsw0);
     dkroms_roms(&roms, scratch);            // (the graphics' copy: the scratch is free until the first picture)
     dkrun_sound_init();
     dk_init(&roms);

@@ -18,6 +18,7 @@ On the ColecoVision controller:
 - Either fire button jumps.
 - Keypad * or # adds a coin.
 - Keypad 1 starts a one-player game, and keypad 2 a two-player game.
+- Keypad 3 opens the settings page.
 - Press RESET on the console to go back to the menu, or hold both fire buttons and \* for 2 seconds (Select and Start on a USB pad).
 
 On a USB pad, through a powered hub:
@@ -25,6 +26,9 @@ On a USB pad, through a powered hub:
 - The D-pad or the left stick moves Mario.
 - Any face button jumps.
 - Minus adds a coin, and Plus starts a one-player game.
+- Home opens the settings page.
+
+The settings page has the arcade's DIP switches: the lives, the bonus life and the coins. A change starts the game again and is kept in `dkong.dip` next to the set, with cart firmware 1.14 or later.
 
 The arcade stick has four ways. A diagonal moves Mario the way you just pressed, as in MAME.
 
@@ -76,6 +80,12 @@ build each release.
 
 `CART-README.md` is the text the cart shows on the plugin's page. This
 README starts with the same text.
+
+`DK_ZIP=path/to/dkong.zip KIT=path/to/parrot-plugin-template test/dips.sh`
+tests the settings page on a Mac: the board started again with new
+switches is the same as one switched on with them, and the plugin runs on
+the kit's model of the console and the card (with MAME's real kernel too
+when `MAME_ROMPATH` has the ColecoVision BIOS).
 
 ## License
 
