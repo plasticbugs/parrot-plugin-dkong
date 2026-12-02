@@ -16,8 +16,10 @@
 // the console wants it makes the console run the last one again (its sound
 // once more) and puts the game a list behind. The note counts those.
 //
-// The ROMs (MAME's "dkong" set) are read from the card's /DKONG folder,
-// loose or zipped, or from /DKONG.ZIP, each known by its size and CRC-32.
+// The ROMs (MAME's "dkong" set) are read from the file the menu found for
+// the plugin's need (NEEDS /ARCADE/dkong.zip, firmware 1.11) and the rest
+// of its folder, or under an older menu from /ARCADE, the card's /DKONG
+// folder or /DKONG.ZIP, loose or zipped, each known by its size and CRC-32.
 //
 // Controls (../dkpad.h): the joystick or a USB pad's d-pad or left stick,
 // as the arcade's 4-way stick in MAME; either fire button or a pad's face
@@ -187,7 +189,7 @@ int main(void) {
     cvpad_init();
     dkcv_init(&enc);
     scratch = dkcv_scratch(&scratch_n);
-    message("LOOKING FOR THE ROMS", "IN " DKCARD_HOME " ON THE CARD", NULL, NULL);
+    message("LOOKING FOR THE ROMS", "ON THE CARD", NULL, NULL);
     serve_for(OPEN_US);
 
     if (!cvsd_card_in() || !cvsd_init()) fail(cvsd_card_in() ? "THE CARD DIDN'T ANSWER" : "NO CARD IN THE SLOT", NULL, NULL, GAME ": no card");
@@ -198,7 +200,10 @@ int main(void) {
     if (fs_mount(fs, cvsd_read) != FS_OK) fail("NO FAT OR EXFAT ON THE CARD", NULL, NULL, GAME ": the card didn't mount");
     cvd_stage(2);
     watchdog_enable(WATCHDOG_MS, true);
-    uint32_t found = dkcard_load_roms(fs, scratch + fs_room, (uint32_t)(scratch_n - fs_room), card_tick);
+    fs_file_t need;
+    const char *need_path = cvsd_need(0, &need);    // where the menu found the set (NULL: an older menu)
+    uint32_t found = dkcard_load_need(fs, need_path, &need, CVPLUGIN_NEED0, scratch + fs_room,
+                                      (uint32_t)(scratch_n - fs_room), card_tick);
     cvd_stage(3);
     if (found != DKROMS_ALL) {
         int missing = 0;
@@ -211,7 +216,11 @@ int main(void) {
         for (char *c = l2; *c; c++)
             if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
         snprintf(note, sizeof note, GAME ": %d of %d ROMs missing", missing, DK_ROM_FILES);
-        fail("PUT MAME'S DKONG ROMS, OR", "DKONG.ZIP, IN " DKCARD_HOME, l2, note);
+        if (need_path) {                // the set the menu gave: it asks for another next time
+            cvsd_need_bad(0);
+            fail("THAT ISN'T DONKEY KONG'S SET", "PICK IT AGAIN NEXT TIME", l2, note);
+        }
+        fail("PUT MAME'S DKONG.ZIP", "IN /ARCADE ON THE CARD", l2, note);
     }
     dkroms_roms(&roms, scratch);            // (the graphics' copy: the scratch is free until the first picture)
     dkrun_sound_init();

@@ -53,7 +53,7 @@ in CMakeLists.txt sets SOURCE_DATE_EPOCH for that. Another GCC makes a
 different file. It may work, but it won't match the release.
 
 To try it, copy `build/DKONG.CVP` into `/PLUGINS` on the card, and MAME's
-`dkong` set in `/DKONG`. Then start it from the cart's menu. RESET on the
+`dkong` set in `/ARCADE`. Then start it from the cart's menu. RESET on the
 console goes back to the menu.
 
 ## Releases

@@ -1,7 +1,7 @@
 # dkong (DKONG.CVP): Nintendo's 1981 Donkey Kong arcade game on the
 # ColecoVision. The cart runs the arcade board (a Z80, the 8257 DMA and the
 # sound board's MB8884 and discrete circuits: src/dkong/dk.c and src/dkong/dksnd.c, from
-# MAME 0.288) from the user's ROMs on the card (/DKONG), and dkcv sends the
+# MAME 0.288) from the user's ROMs on the card (NEEDS /ARCADE/dkong.zip), and dkcv sends the
 # picture and the sound to the console as the Game Boy kernel's lists.
 # RESET goes back to the menu.
 #
@@ -74,5 +74,5 @@ endforeach()
 set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 pico_enable_stdio_usb(dkong 0)
 pico_enable_stdio_uart(dkong 0)
-cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.8 BY "Parrot Cart"
-              HOME /DKONG USES usb-host ICON src/dkong/dkong_icon.txt FILE DKONG.CVP README CART-README.md)
+cvcart_plugin(dkong ID parrotcart.dkong NAME "Donkey Kong" VERSION 0.1.9 BY "Parrot Cart"
+              NEEDS /ARCADE/dkong.zip USES usb-host ICON src/dkong/dkong_icon.txt FILE DKONG.CVP README CART-README.md)
